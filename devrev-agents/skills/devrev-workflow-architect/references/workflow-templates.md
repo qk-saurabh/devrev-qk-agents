@@ -485,117 +485,155 @@
   ]
 }
 ```
-### 8. Scheduled Enhancement Report Workflows
+###### 9. AV Support Workflows
 
-#### Weekly Enhancement Report Generator
-**Use Case**: Automatically fetch all enhancements every Friday at 6 PM, format them using AI, and send a structured report to a group.
+#### Auto Archive AV Tickets
+
+**Use Case**: Automatically archive tickets that are resolved for more than 30 days with no activity.
 
 ```json
 {
-  "description": "Weekly scheduled workflow that fetches all enhancements via HTTP, formats them using AI, and sends a report to a group every Friday at 6 PM",
+  "description": "Automatically archive AV tickets after 30 days of inactivity",
   "serialization_version": "1.0.0",
-  "title": "Weekly Enhancement Report",
+  "title": "Archive AV Tickets",
   "steps": [
     {
-      "name": "Every Friday 6 PM",
+      "name": "Daily Trigger",
       "operation": {"namespace": "devrev", "slug": "schedule"},
-      "reference_key": "friday_trigger",
+      "reference_key": "daily_trigger",
       "input_values": [{
         "port_name": "input",
         "fields": [{
           "name": "cron_expression",
-          "value": {"type": 1, "value": "0 12 * * 5"}
+          "value": {"type": 1, "value": "0 2 * * *"}
         }]
       }],
-      "next_steps": [{"next_step_reference_key": "fetch_enhancements", "port_name": "output"}],
+      "next_steps": [{"next_step_reference_key": "fetch_resolved_tickets", "port_name": "output"}],
       "ui_metadata": {"position": {"x": 0, "y": 0}}
     },
     {
-      "name": "Fetch All Enhancements via HTTP",
-      "operation": {"namespace": "devrev", "slug": "http"},
-      "reference_key": "fetch_enhancements",
+      "name": "Fetch Resolved Tickets",
+      "operation": {"namespace": "devrev", "slug": "list_works"},
+      "reference_key": "fetch_resolved_tickets",
+      "input_values": [{
+        "port_name": "input",
+        "fields": [{
+          "name": "filters",
+          "value": {
+            "type": 6,
+            "value": {
+              "stage": ["resolved"],
+              "updated_at": {"lt": "{% expr $now() - 2592000 %}"}
+            }
+          }
+        }]
+      }],
+      "next_steps": [{"next_step_reference_key": "archive_ticket", "port_name": "output"}],
+      "ui_metadata": {"position": {"x": 200, "y": 0}}
+    },
+    {
+      "name": "Archive Ticket",
+      "operation": {"namespace": "devrev", "slug": "update_ticket"},
+      "reference_key": "archive_ticket",
       "input_values": [{
         "port_name": "input",
         "fields": [
           {
-            "name": "url",
-            "value": {"type": 1, "value": "https://api.devrev.ai/parts.list"}
+            "name": "id",
+            "value": {"type": 3, "value": "$get('fetch_resolved_tickets','output').id"}
           },
           {
-            "name": "method",
-            "value": {"type": 1, "value": "GET"}
-          },
-          {
-            "name": "headers",
-            "value": {
-              "type": 6,
-              "value": {
-                "Authorization": "Bearer <YOUR_API_TOKEN>",
-                "Content-Type": "application/json"
-              }
-            }
-          },
-          {
-            "name": "params",
-            "value": {
-              "type": 6,
-              "value": {
-                "type": ["enhancement"]
-              }
-            }
+            "name": "stage",
+            "value": {"type": 1, "value": "archived"}
           }
         ]
       }],
+      "next_steps": [],
+      "ui_metadata": {"position": {"x": 400, "y": 0}}
+    }
+  ]
+}
+```
+
+###### 10. AV Support Workflow
+#### Reopen Ticket on New Activity
+
+**Use Case**: Reopen a ticket if a new comment is added when the ticket is in Resolved or Waiting On User stage.
+
+```json
+{
+  "description": "Reopen ticket when new comment is added after resolution or waiting stage",
+  "serialization_version": "1.0.0",
+  "title": "Reopen AV Ticket on Activity",
+  "steps": [
+    {
+      "name": "New Comment Trigger",
+      "operation": {"namespace": "devrev", "slug": "comment_created"},
+      "reference_key": "comment_trigger",
+      "next_steps": [{"next_step_reference_key": "check_stage", "port_name": "output"}],
+      "ui_metadata": {"position": {"x": 0, "y": 0}}
+    },
+    {
+      "name": "Check Ticket Stage",
+      "operation": {"namespace": "devrev", "slug": "if_else"},
+      "reference_key": "check_stage",
+      "input_values": [{
+        "port_name": "input",
+        "fields": [{
+          "name": "condition",
+          "value": {
+            "type": 1,
+            "value": {
+              "conditions": [{
+                "operands": [
+                  {"type": "jsonata_expression", "value": "$get('comment_trigger','output').work.stage"},
+                  {"type": "literal", "value": "resolved"}
+                ],
+                "operator": "equals"
+              }]
+            }
+          }
+        }]
+      }],
       "next_steps": [
-        {"next_step_reference_key": "format_report_ai", "port_name": "output"},
-        {"next_step_reference_key": "http_error_fallback", "port_name": "error"}
+        {"port_name": "true", "next_step_reference_key": "reopen_ticket"}
       ],
       "ui_metadata": {"position": {"x": 200, "y": 0}}
     },
     {
-      "name": "AI Format Enhancement Report",
-      "operation": {"namespace": "devrev", "slug": "ask_ai"},
-      "reference_key": "format_report_ai",
-      "input_values": [{
-        "port_name": "input",
-        "fields": [{
-          "name": "ai_input",
-          "value": {
-            "type": 5,
-            "value": "You are given a raw list of enhancements fetched from the DevRev API. Format them into a clean, readable weekly report.\n\n**Raw Enhancement Data:**\n{% expr $get('fetch_enhancements', 'output').body %}\n\n**Report Format Required:**\nFor each enhancement, extract and display:\n- Enhancement ID: [display_id]\n- Title: [title]\n- Description: [description or body]\n- Owner: [owned_by name or email]\n- State: [state]\n\n**Output Format:**\nGenerate a clean report with the heading:\n📋 Weekly Enhancement Report - {% expr $now() | strftime('%d %B %Y') %}\n\nList each enhancement as:\n---\n🔹 Enhancement ID: [ID]\n📌 Title: [Title]\n👤 Owner: [Owner]\n📝 Description: [Description]\n🔖 State: [State]\n---\n\nAt the end, add a summary:\nTotal Enhancements: [count]\nOpen: [count] | In Progress: [count] | Closed: [count]"
-          }
-        }]
-      }],
-      "next_steps": [
-        {"next_step_reference_key": "send_group_notification", "port_name": "output"},
-        {"next_step_reference_key": "ai_error_fallback", "port_name": "error"}
-      ],
-      "ui_metadata": {"position": {"x": 400, "y": 0}}
-    },
-    {
-      "name": "Send Report to Group",
-      "operation": {"namespace": "devrev", "slug": "create_notification"},
-      "reference_key": "send_group_notification",
+      "name": "Reopen Ticket",
+      "operation": {"namespace": "devrev", "slug": "update_ticket"},
+      "reference_key": "reopen_ticket",
       "input_values": [{
         "port_name": "input",
         "fields": [
           {
-            "name": "recipient_group_id",
-            "value": {"type": 1, "value": "<YOUR_GROUP_ID>"}
+            "name": "id",
+            "value": {"type": 3, "value": "$get('comment_trigger','output').work.id"}
+          },
+          {
+            "name": "stage",
+            "value": {"type": 1, "value": "needs_response"}
+          }
+        ]
+      }],
+      "next_steps": [{"next_step_reference_key": "notify_agent"}],
+      "ui_metadata": {"position": {"x": 400, "y": 0}}
+    },
+    {
+      "name": "Notify Previous Agent",
+      "operation": {"namespace": "devrev", "slug": "create_notification"},
+      "reference_key": "notify_agent",
+      "input_values": [{
+        "port_name": "input",
+        "fields": [
+          {
+            "name": "recipient_id",
+            "value": {"type": 3, "value": "$get('comment_trigger','output').work.owned_by"}
           },
           {
             "name": "message",
-            "value": {
-              "type": 5,
-              "value": "{% expr $get('format_report_ai', 'output').ai_output %}"
-            }
-          },
-          {
-            "name": "title",
-            "value": {
-              "type": 5,
-              "value": "📋 Weekly Enhancement Report - {% expr $now() | strftime('%d %B %Y') %}"
-            }
+            "value": {"type": 1, "value": "Ticket reopened due to new customer response."}
           }
         ]
       }],
@@ -605,6 +643,75 @@
   ]
 }
 ```
+###### 11. AV Support Workflow
+#### Assign AV Specialist
+
+**Use Case**: Automatically assign tickets to AV specialists based on detected issue category.
+
+```json
+{
+  "description": "Automatically assign AV specialist based on ticket content",
+  "serialization_version": "1.0.0",
+  "title": "Assign AV Specialist",
+  "steps": [
+    {
+      "name": "Stage Trigger",
+      "operation": {"namespace": "devrev", "slug": "work_updated"},
+      "reference_key": "stage_trigger",
+      "input_values": [{
+        "port_name": "input",
+        "fields": [{
+          "name": "stage_filter",
+          "value": {"type": 1, "value": "needs_response,hold"}
+        }]
+      }],
+      "next_steps": [{"next_step_reference_key": "detect_category", "port_name": "output"}],
+      "ui_metadata": {"position": {"x": 0, "y": 0}}
+    },
+    {
+      "name": "Detect AV Category",
+      "operation": {"namespace": "devrev", "slug": "ask_ai"},
+      "reference_key": "detect_category",
+      "input_values": [{
+        "port_name": "input",
+        "fields": [{
+          "name": "ai_input",
+          "value": {
+            "type": 5,
+            "value": "Identify AV issue category (audio, video, network, hardware):\n\nTitle: {% expr $get('stage_trigger','output').title %}\nDescription: {% expr $get('stage_trigger','output').body %}\n\nResponse: [audio|video|network|hardware]"
+          }
+        }]
+      }],
+      "next_steps": [{"next_step_reference_key": "assign_specialist", "port_name": "output"}],
+      "ui_metadata": {"position": {"x": 200, "y": 0}}
+    },
+    {
+      "name": "Assign Specialist",
+      "operation": {"namespace": "devrev", "slug": "update_ticket"},
+      "reference_key": "assign_specialist",
+      "input_values": [{
+        "port_name": "input",
+        "fields": [
+          {
+            "name": "id",
+            "value": {"type": 3, "value": "$get('stage_trigger','output').id"}
+          },
+          {
+            "name": "owned_by",
+            "value": {
+              "type": 5,
+              "value": "{% if $contains($get('detect_category','output').ai_output,'video') %}video_specialist_id{% elif $contains($get('detect_category','output').ai_output,'audio') %}audio_specialist_id{% else %}general_av_team{% endif %}"
+            }
+          }
+        ]
+      }],
+      "next_steps": [],
+      "ui_metadata": {"position": {"x": 400, "y": 0}}
+    }
+  ]
+}
+```
+
 
 ---
 
