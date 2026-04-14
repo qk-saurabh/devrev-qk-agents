@@ -421,6 +421,191 @@
 }
 ```
 
+### 7. AI-Powered Severity Assignment Workflows
+
+#### Intelligent Ticket Severity Classifier
+**Use Case**: Automatically set ticket severity based on description analysis using AI, ensuring consistent and instant prioritization.
+
+```json
+{
+  "description": "AI-powered severity assignment that reads ticket description and sets the appropriate severity level automatically",
+  "serialization_version": "1.0.0",
+  "title": "Smart Ticket Severity Classifier",
+  "steps": [
+    {
+      "name": "Ticket Created",
+      "operation": {"namespace": "devrev", "slug": "ticket_created"},
+      "reference_key": "trigger_1",
+      "next_steps": [{"next_step_reference_key": "ai_severity_analyzer", "port_name": "output"}],
+      "ui_metadata": {"position": {"x": 0, "y": 0}}
+    },
+    {
+      "name": "AI Severity Analysis",
+      "operation": {"namespace": "devrev", "slug": "ask_ai"},
+      "reference_key": "ai_severity_analyzer",
+      "input_values": [{
+        "port_name": "input",
+        "fields": [{
+          "name": "ai_input",
+          "value": {
+            "type": 5,
+            "value": "Analyze this support ticket and determine the appropriate severity level.\n\n**Severity Levels:**\n- blocker: System is completely down, production outage, data loss, no workaround available\n- high: Major functionality broken, significant business impact, workaround is difficult\n- medium: Partial functionality affected, moderate impact, workaround exists\n- low: Minor issue, cosmetic problem, minimal business impact\n\n**Ticket Information:**\nTitle: {% expr $get('trigger_1', 'output').title %}\nDescription: {% expr $get('trigger_1', 'output').body %}\n\n**Required Response Format:**\nSeverity: [blocker|high|medium|low]\nReasoning: [1-2 sentence explanation of why this severity was chosen]"
+          }
+        }]
+      }],
+      "next_steps": [
+        {"next_step_reference_key": "update_ticket_severity", "port_name": "output"},
+        {"next_step_reference_key": "ai_error_fallback", "port_name": "error"}
+      ],
+      "ui_metadata": {"position": {"x": 200, "y": 0}}
+    },
+    {
+      "name": "Update Ticket Severity",
+      "operation": {"namespace": "devrev", "slug": "update_ticket"},
+      "reference_key": "update_ticket_severity",
+      "input_values": [{
+        "port_name": "input",
+        "fields": [
+          {
+            "name": "id",
+            "value": {"type": 3, "value": "$get('trigger_1', 'output').id"}
+          },
+          {
+            "name": "severity",
+            "value": {
+              "type": 5,
+              "value": "{% if $contains($get('ai_severity_analyzer', 'output').ai_output, 'blocker') %}blocker{% elif $contains($get('ai_severity_analyzer', 'output').ai_output, 'high') %}high{% elif $contains($get('ai_severity_analyzer', 'output').ai_output, 'medium') %}medium{% else %}low{% endif %}"
+            }
+          }
+        ]
+      }],
+      "next_steps": [],
+      "ui_metadata": {"position": {"x": 400, "y": 0}}
+    }
+  ]
+}
+```
+### 8. Scheduled Enhancement Report Workflows
+
+#### Weekly Enhancement Report Generator
+**Use Case**: Automatically fetch all enhancements every Friday at 6 PM, format them using AI, and send a structured report to a group.
+
+```json
+{
+  "description": "Weekly scheduled workflow that fetches all enhancements via HTTP, formats them using AI, and sends a report to a group every Friday at 6 PM",
+  "serialization_version": "1.0.0",
+  "title": "Weekly Enhancement Report",
+  "steps": [
+    {
+      "name": "Every Friday 6 PM",
+      "operation": {"namespace": "devrev", "slug": "schedule"},
+      "reference_key": "friday_trigger",
+      "input_values": [{
+        "port_name": "input",
+        "fields": [{
+          "name": "cron_expression",
+          "value": {"type": 1, "value": "0 12 * * 5"}
+        }]
+      }],
+      "next_steps": [{"next_step_reference_key": "fetch_enhancements", "port_name": "output"}],
+      "ui_metadata": {"position": {"x": 0, "y": 0}}
+    },
+    {
+      "name": "Fetch All Enhancements via HTTP",
+      "operation": {"namespace": "devrev", "slug": "http"},
+      "reference_key": "fetch_enhancements",
+      "input_values": [{
+        "port_name": "input",
+        "fields": [
+          {
+            "name": "url",
+            "value": {"type": 1, "value": "https://api.devrev.ai/parts.list"}
+          },
+          {
+            "name": "method",
+            "value": {"type": 1, "value": "GET"}
+          },
+          {
+            "name": "headers",
+            "value": {
+              "type": 6,
+              "value": {
+                "Authorization": "Bearer <YOUR_API_TOKEN>",
+                "Content-Type": "application/json"
+              }
+            }
+          },
+          {
+            "name": "params",
+            "value": {
+              "type": 6,
+              "value": {
+                "type": ["enhancement"]
+              }
+            }
+          }
+        ]
+      }],
+      "next_steps": [
+        {"next_step_reference_key": "format_report_ai", "port_name": "output"},
+        {"next_step_reference_key": "http_error_fallback", "port_name": "error"}
+      ],
+      "ui_metadata": {"position": {"x": 200, "y": 0}}
+    },
+    {
+      "name": "AI Format Enhancement Report",
+      "operation": {"namespace": "devrev", "slug": "ask_ai"},
+      "reference_key": "format_report_ai",
+      "input_values": [{
+        "port_name": "input",
+        "fields": [{
+          "name": "ai_input",
+          "value": {
+            "type": 5,
+            "value": "You are given a raw list of enhancements fetched from the DevRev API. Format them into a clean, readable weekly report.\n\n**Raw Enhancement Data:**\n{% expr $get('fetch_enhancements', 'output').body %}\n\n**Report Format Required:**\nFor each enhancement, extract and display:\n- Enhancement ID: [display_id]\n- Title: [title]\n- Description: [description or body]\n- Owner: [owned_by name or email]\n- State: [state]\n\n**Output Format:**\nGenerate a clean report with the heading:\n📋 Weekly Enhancement Report - {% expr $now() | strftime('%d %B %Y') %}\n\nList each enhancement as:\n---\n🔹 Enhancement ID: [ID]\n📌 Title: [Title]\n👤 Owner: [Owner]\n📝 Description: [Description]\n🔖 State: [State]\n---\n\nAt the end, add a summary:\nTotal Enhancements: [count]\nOpen: [count] | In Progress: [count] | Closed: [count]"
+          }
+        }]
+      }],
+      "next_steps": [
+        {"next_step_reference_key": "send_group_notification", "port_name": "output"},
+        {"next_step_reference_key": "ai_error_fallback", "port_name": "error"}
+      ],
+      "ui_metadata": {"position": {"x": 400, "y": 0}}
+    },
+    {
+      "name": "Send Report to Group",
+      "operation": {"namespace": "devrev", "slug": "create_notification"},
+      "reference_key": "send_group_notification",
+      "input_values": [{
+        "port_name": "input",
+        "fields": [
+          {
+            "name": "recipient_group_id",
+            "value": {"type": 1, "value": "<YOUR_GROUP_ID>"}
+          },
+          {
+            "name": "message",
+            "value": {
+              "type": 5,
+              "value": "{% expr $get('format_report_ai', 'output').ai_output %}"
+            }
+          },
+          {
+            "name": "title",
+            "value": {
+              "type": 5,
+              "value": "📋 Weekly Enhancement Report - {% expr $now() | strftime('%d %B %Y') %}"
+            }
+          }
+        ]
+      }],
+      "next_steps": [],
+      "ui_metadata": {"position": {"x": 600, "y": 0}}
+    }
+  ]
+}
+```
+
 ---
 
 ## Template Usage Guidelines
